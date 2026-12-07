@@ -292,7 +292,9 @@ Maull09 [implemented decimal monetary values across finance workflows](https://g
 
 ## License
 
-The source is publicly viewable. This repository does not declare a project-wide open-source license. The bundled Geist font is covered by its [own license notice](src/assets/fonts/Geist-LICENSE.txt).
+The project code and documentation are available under the [MIT License](LICENSE).
+
+The bundled Geist font is covered by its [own license notice](src/assets/fonts/Geist-LICENSE.txt).
 
 ## Author
 
