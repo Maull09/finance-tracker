@@ -1,38 +1,28 @@
 # Finance Tracker
 
-Finance Tracker is a personal-finance web app for recording, understanding, and planning money in Indonesian rupiah (IDR). It connects accounts, everyday transactions, budgets, savings goals, investments, debts, and forecasts to the same financial history. A local AI assistant helps explain the records and prepare transaction drafts for review.
+**An IDR-first personal finance workspace with an auditable ledger and a local AI assistant.**
 
-[Demo video](#60-second-demo) · [Product tour](#product-tour) · [Example workflow](#a-connected-example) · [Run locally](#run-locally) · [Architecture](#architecture)
+See how spending, savings, investments, and debt change your financial position. Finance Tracker connects those views to the same records, with budgeting, cash-flow planning, and AI-assisted entry for people managing their finances across several accounts.
 
-## 60-second demo
+[Product](#product-overview) · [Demo](#product-demo) · [Architecture](#system-architecture) · [Evaluation](#performance--evaluation) · [Setup](#getting-started)
 
-[![Animated 60-second Finance Tracker demo showing interactions in the original interface](docs/media/finance-tracker-demo.gif)](docs/media/finance-tracker-demo.mp4)
+![Finance Tracker dashboard showing demo balances, monthly cash flow, and daily trends](docs/images/product/dashboard.webp)
 
-The GIF loops through the full demo without sound. [Open or download the GIF](docs/media/finance-tracker-demo.gif?raw=true), or [watch the MP4 with audio](docs/media/finance-tracker-demo.mp4?raw=true) (60 seconds, 1080p, English).
+## Product Overview
 
-Made with Brag using recordings of the original interface. The video follows actual clicks and form entries across Dashboard, Transactions, Budget, Financial goals, Investments, AI assistant, AI insights, and Net worth.
+### Problem and product hypothesis
 
-The video and screenshots use fictional demo data, stock symbols, and prices. AI responses are prepared examples. The app supports English and Indonesian, with amounts in IDR.
+A cash balance alone cannot tell you what is available to spend, how much is reserved for a goal, or whether debts and priced assets are changing your net worth. Separating those records across apps makes it harder to trace why a number changed.
 
-## The problem
+The product hypothesis is that a shared ledger and explicit planning rules can make those changes easier to understand and verify. The intended users manage multiple cash or bank accounts, save for goals, hold investments, or plan around recurring bills.
 
-An account balance alone does not show how much is already reserved for a goal, whether spending is close to a budget limit, or how unpaid debt changes net worth. Keeping purchases, savings, stocks, and repayments in separate records also makes it harder to explain why a balance changed.
-
-You can trace cash changes to transactions, review a month's budget use, reserve money for upcoming needs, and combine assets and liabilities in Net worth. Forecasts and AI explanations use those records. Recording a financial change requires an explicit action.
-
-## Who it is for
-
-For individuals managing several bank or cash accounts, saving toward specific goals, holding IDX stocks, or planning around recurring income and bills. The interface works on desktop and mobile, with a built-in Quick guide for the main workflows.
-
-## Product tour
+## Product Experience
 
 ### Dashboard and accounts
 
 Start with cash across accounts, income and expenses for the selected month, and the share of income left after expenses. Daily cash flow, balance history, spending categories, and month-over-month comparisons help explain the figures. Accounts can represent bank balances, cash, or investment-account cash, with editable opening balances and details.
 
 The dashboard links directly to transactions, budgets, financial health, and net worth. A transfer moves cash between accounts while preserving total cash. Stock holdings are valued separately from brokerage cash.
-
-![Finance Tracker dashboard showing demo account balances, monthly cash flow, and daily trends](docs/images/product/dashboard.webp)
 
 ### Transactions
 
@@ -102,7 +92,33 @@ The demo totals IDR 19,275,000 from IDR 13,375,000 cash, IDR 6,900,000 stocks, I
 | Reports | Review monthly cash flow, category distributions, and spending changes using the selected reporting period. |
 | Financial health | Review calculated ratios, formulas, transaction behavior, missing inputs, and a heuristic score. Current-month results are provisional; analysis inputs do not change financial records. |
 
-## A connected example
+### Gold and foreign-currency balances
+
+Track original quantities and show IDR reference values without creating IDR cash transactions. The supported holdings include gold and THB. See the [valuation rules and migration requirements](https://github.com/Maull09/finance-tracker/blob/main/docs/gold-foreign-currency.md).
+
+## Product Decisions & Success Criteria
+
+| Decision | Product rationale | Engineering implication |
+| --- | --- | --- |
+| Keep allocations separate from cash movement | A goal can reserve cash while it stays in its original account | Goal and sinking-fund records retain their own semantics |
+| Require review before posting an AI draft | Users can correct merchant, amount, category, and account | Explicit confirmation gates financial writes |
+| Show incomplete valuations | Users can see why an asset is missing from a total | Missing reference quotes are surfaced as incomplete data |
+| Keep original asset quantities | Users can distinguish a balance change from a price move | Dated holding snapshots and market references are stored separately |
+
+### Proposed success criteria
+
+| Measure | How to evaluate it |
+| --- | --- |
+| Ledger consistency | Trace a sample of expenses, transfers, trades, and repayments to their balance and report effects |
+| Draft quality | Compare extracted receipt fields with reviewed entries and record correction rates |
+| Task completion | Observe whether users can find remaining budget, record an expense, and explain a net-worth change |
+| Reliability guardrail | Track duplicate writes, ownership violations, and stale or missing valuation data |
+
+These criteria are proposed. The repository provides a fictional walkthrough and automated checks.
+
+## Product Demo
+
+[Watch the 60-second walkthrough](https://github.com/Maull09/finance-tracker/blob/main/docs/media/finance-tracker-demo.mp4). The recording follows the product interface using fictional data and prepared AI responses.
 
 The screenshots follow one connected demo. Opening cash is IDR 13,450,000, with IDR 8,000,000 income and IDR 3,200,000 expenses for the month.
 
@@ -110,66 +126,70 @@ The screenshots follow one connected demo. Opening cash is IDR 13,450,000, with 
 2. Update the Food limit to IDR 1,800,000. Its recorded IDR 1,275,000 spending leaves IDR 525,000 available in that budget.
 3. Allocate IDR 500,000 to Emergency fund. Its progress reaches 65%. Total reserved cash becomes IDR 8,250,000 while total cash stays IDR 13,375,000.
 4. Ask the AI assistant about the Food budget and review contextual insights against the updated records.
-5. Review net worth. Cash plus IDR 6,900,000 stocks and IDR 500,000 receivables, less IDR 1,500,000 debt, totals IDR 19,275,000.
+5. Review the pictured fixture's net worth. Cash plus IDR 6,900,000 stocks and IDR 500,000 receivables, less IDR 1,500,000 debt, totals IDR 19,275,000.
 
-## What connects the product
+## Key Engineering Highlights
 
-Financial views share the same records. Transactions feed balances, budgets, and reports. Stock trades feed holdings and brokerage cash, and repayments update outstanding debt and their linked cash entries. Goals and sinking funds reserve cash, and forecasts show proposed changes without recording them.
+- **User-scoped data access.** Supabase Auth and PostgreSQL ownership policies protect financial records.
+- **Shared ledger rules.** Transactions, trades, and repayments feed multiple views through shared calculations.
+- **Reviewed AI writes.** Ollama, LangChain, and LangGraph support explanations and receipt drafts. Posting remains an explicit application action.
+- **Separate background workloads.** BullMQ queues automatic insights. Financial-read caching uses a separate Redis service.
+- **Native asset valuation.** Gold and foreign currency preserve the original quantity alongside dated IDR reference values.
 
-Authentication uses Supabase email/password signup, email confirmation, cookie sessions, and sign in/out. Financial APIs verify the user, and PostgreSQL ownership policies restrict each user's records. Guided forms, visible loading/error feedback, protected histories, and explicit delete confirmations make the consequence of an action clear.
+## System Architecture
 
-## Run locally
+```mermaid
+flowchart LR
+    User --> UI[Next.js dashboard]
+    UI --> API[User-scoped API routes]
+    API --> Auth[Supabase Auth]
+    API --> DB[(Supabase PostgreSQL)]
+    API --> Storage[Private receipt storage]
+    API --> Model[Ollama assistant]
+    API --> Queue[Redis insight queue]
+    Queue --> Worker[BullMQ insight worker]
+    Worker --> Model
+    Worker --> DB
+```
 
-You need Node.js 22.12+ (22.x) or Node.js 24.x, npm, and a Supabase project.
+Transactions drive cash balances, budgets, and reports. Trades affect brokerage cash and holdings. Loan repayments update the debt and its linked cash entry. Goals and sinking funds reserve existing cash, and forecasts model possible changes without posting them.
 
-1. Install dependencies.
+## Financial Record & AI Draft Workflow
 
-   ```bash
-   npm ci
-   ```
+```mermaid
+sequenceDiagram
+    actor User
+    participant UI as Dashboard
+    participant API as Financial API
+    participant AI as Local assistant
+    participant DB as PostgreSQL
+    User->>UI: Upload a receipt
+    UI->>API: Request extraction
+    API->>AI: Extract draft fields
+    AI-->>API: Structured draft
+    API-->>UI: Return draft for review
+    User->>UI: Check fields and confirm
+    UI->>API: Submit confirmed transaction
+    API->>DB: Write user-scoped record
+    API-->>UI: Return result and refresh views
+```
 
-2. Configure `.env` using the [environment guide](docs/development.md#environment). Follow the [database setup guide](docs/database-migrations.md) and [authentication guide](docs/authentication.md) before starting the app. These cover schema setup, email confirmation, and existing-data ownership.
-3. Start the development server.
+The draft workflow keeps extraction, review, and posting as separate steps. See [AI assistant and receipt storage](https://github.com/Maull09/finance-tracker/blob/main/docs/ai-assistant.md).
 
-   ```bash
-   npm run dev
-   ```
+## Engineering Decisions
 
-Open [http://localhost:3000](http://localhost:3000), create an account, and sign in. Start by adding an account and its opening balance, then record income, expenses, or transfers. Quick guide in the header explains the main workflows.
+- Financial APIs verify identity and use user-scoped queries backed by PostgreSQL ownership policies.
+- Receipt extraction and chat prepare drafts. Posting a financial change requires a separate user confirmation.
+- PostgreSQL stores financial records. The optional Redis read cache and BullMQ insight queue have separate responsibilities.
+- Native asset quantities and reference valuations are stored separately. This preserves the original balance when prices move.
 
-| Optional feature | Setup guide |
-| --- | --- |
-| AI chat and receipt drafts | [Configure Ollama and private receipt storage](docs/ai-assistant.md). |
-| Automatic page insights | [Run the Redis queue and insight worker](docs/development.md#automatic-ai-insight-worker). |
-| Financial-read cache | [Configure the separate cache Redis service](docs/development.md#local-redis-cache). |
-| Daily stock prices | [Configure Yahoo Finance updates and scheduling](docs/investments-and-planning.md#configure-daily-prices). |
+See [data and migration rules](https://github.com/Maull09/finance-tracker/blob/main/docs/database-migrations.md) and [gold and FX valuation](https://github.com/Maull09/finance-tracker/blob/main/docs/gold-foreign-currency.md).
 
-## Commands
+## Performance & Evaluation
 
-| Command | Purpose |
-| --- | --- |
-| `npm run dev` | Start the development server. |
-| `npm run build` | Build the production application. |
-| `npm run start` | Run the production build. |
-| `npm run lint` | Run the configured ESLint checks. |
-| `npx tsc --noEmit` | Check TypeScript without emitting application files. |
-| `npm test` | Run calculation, validation, localization, and request-feedback tests. |
+The recorded demo exercises purchases, category budgets, savings allocation, AI explanations, and net worth with fictional data. Its sample values describe a functional walkthrough. The reviewed sources do not report a throughput or latency benchmark.
 
-Database and worker commands are documented in the [development guide](docs/development.md#commands).
-
-## Data rules
-
-- Cash balance = opening cash + income - expenses - outgoing transfers + incoming transfers - stock purchases and fees + net stock-sale proceeds.
-- Transfers do not change the total dashboard balance.
-- Budget use includes only expenses in its selected period.
-- Goal contributions are allocations; they do not reduce the source account until a cash transaction is recorded.
-- Debt and receivable payments create cash transactions to keep balances and payment history consistent.
-- Stock trades change cash and holdings, not consumption budgets or ordinary income/expense totals. Buy fees enter the cost basis; sale fees reduce proceeds.
-- An investment account's opening balance is brokerage cash, not the value of owned stocks.
-- Net worth = cash + priced stocks + outstanding receivables - outstanding debts. Missing stock prices make the total incomplete, with a separately labeled known subtotal.
-- Sinking-fund allocations reserve existing cash; spending posts one actual expense. Simulations and calendar reminders do not post transactions.
-
-## Architecture
+## Technology Stack
 
 The app uses Next.js 16, React 19, and TypeScript, with Tailwind CSS, Radix UI, and Recharts for the interface. Financial records live in PostgreSQL on Supabase, accessed through Drizzle ORM. Vitest 5 covers calculations, validation, components, and APIs.
 
@@ -184,7 +204,38 @@ Chat and receipt extraction use Ollama through LangChain and LangGraph. Automati
 | Ollama / LangChain / LangGraph | Tool-selected chat context, receipt extraction, draft decisions, and financial explanations. |
 | Redis / BullMQ worker | Optional financial-read cache and a separate persistent queue for automatic insights. |
 
-### Project structure
+## Getting Started
+
+```sh
+git clone https://github.com/Maull09/finance-tracker.git
+cd finance-tracker
+```
+
+You need Node.js 22.12+ (22.x) or Node.js 24.x, npm, and a Supabase project.
+
+1. Install dependencies.
+
+   ```bash
+   npm ci
+   ```
+
+2. Configure `.env` using the [environment guide](https://github.com/Maull09/finance-tracker/blob/main/docs/development.md#environment). Follow the [database setup guide](https://github.com/Maull09/finance-tracker/blob/main/docs/database-migrations.md) and [authentication guide](https://github.com/Maull09/finance-tracker/blob/main/docs/authentication.md) before starting the app. These cover schema setup, email confirmation, and existing-data ownership.
+3. Start the development server.
+
+   ```bash
+   npm run dev
+   ```
+
+Open [http://localhost:3000](http://localhost:3000), create an account, and sign in. Start by adding an account and its opening balance, then record income, expenses, or transfers. Quick guide in the header explains the main workflows.
+
+| Optional feature | Setup guide |
+| --- | --- |
+| AI chat and receipt drafts | [Configure Ollama and private receipt storage](https://github.com/Maull09/finance-tracker/blob/main/docs/ai-assistant.md). |
+| Automatic page insights | [Run the Redis queue and insight worker](https://github.com/Maull09/finance-tracker/blob/main/docs/development.md#automatic-ai-insight-worker). |
+| Financial-read cache | [Configure the separate cache Redis service](https://github.com/Maull09/finance-tracker/blob/main/docs/development.md#local-redis-cache). |
+| Daily stock prices | [Configure Yahoo Finance updates and scheduling](https://github.com/Maull09/finance-tracker/blob/main/docs/investments-and-planning.md#configure-daily-prices). |
+
+## Repository Structure
 
 ```text
 src/app/          Next.js pages and API routes
@@ -201,11 +252,50 @@ docs/images/      Product screenshots
 docs/media/       MP4 demo and animated GIF
 ```
 
-## Current scope and limitations
+## Testing & Validation
+
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Start the development server. |
+| `npm run build` | Build the production application. |
+| `npm run start` | Run the production build. |
+| `npm run lint` | Run the configured ESLint checks. |
+| `npx tsc --noEmit` | Check TypeScript without emitting application files. |
+| `npm test` | Run calculation, validation, localization, and request-feedback tests. |
+
+Database and worker commands are documented in the [development guide](https://github.com/Maull09/finance-tracker/blob/main/docs/development.md#commands).
+
+[GitHub Actions](https://github.com/Maull09/finance-tracker/blob/main/.github/workflows/ci.yml) runs the install, lint, TypeScript check, Vitest suite, and production build on pushes and pull requests. The build receives placeholder service configuration in CI.
+
+## Limitations
 
 - Records are entered manually, through reviewed AI drafts, or through guarded recurring recording. Bank synchronization and automatic transaction imports are outside the current product.
 - Market values use completed daily closes, not live trading quotes. Provider failures and missing prices are visible. A known net-worth subtotal can be incomplete.
 - AI explanations and receipt extraction can be incorrect. Review the records and draft fields. Financial calculations and explicit confirmation remain application responsibilities.
 - Financial health uses a heuristic score and visible formulas. Missing data can leave components unavailable, and the current month remains provisional.
 
-For setup and operations, see the [development guide](docs/development.md). The [usability guide](docs/usability.md) documents edit/delete behavior, protected histories, and form feedback.
+For setup and operations, see the [development guide](https://github.com/Maull09/finance-tracker/blob/main/docs/development.md). The [usability guide](https://github.com/Maull09/finance-tracker/blob/main/docs/usability.md) documents edit/delete behavior, protected histories, and form feedback.
+
+Gold and FX references are estimates. Missing references can leave the net-worth total incomplete.
+
+## Technical Documentation
+
+- [Development and optional services](https://github.com/Maull09/finance-tracker/blob/main/docs/development.md)
+- [Database migrations](https://github.com/Maull09/finance-tracker/blob/main/docs/database-migrations.md)
+- [Auth and record ownership](https://github.com/Maull09/finance-tracker/blob/main/docs/authentication.md)
+- [Investments and planning](https://github.com/Maull09/finance-tracker/blob/main/docs/investments-and-planning.md)
+- [Gold and foreign-currency balances](https://github.com/Maull09/finance-tracker/blob/main/docs/gold-foreign-currency.md)
+
+## Contributions
+
+Maull09 [implemented decimal monetary values across finance workflows](https://github.com/Maull09/finance-tracker/commit/1f31ea7), [added native gold and foreign-currency holdings](https://github.com/Maull09/finance-tracker/commit/0cceeca), and [extended holdings and reference rates to Thai baht](https://github.com/Maull09/finance-tracker/commit/6e429ce).
+
+## License
+
+The source is publicly viewable. This repository does not declare a project-wide open-source license. The bundled Geist font is covered by its [own license notice](src/assets/fonts/Geist-LICENSE.txt).
+
+## Author
+
+**Mohamad Maulana Firdaus Ramadhan**
+
+[Portfolio](https://maulanafirdaus.tech) · [GitHub](https://github.com/Maull09) · [LinkedIn](https://id.linkedin.com/in/mohamad-maulana-firdaus-ramadhan)
