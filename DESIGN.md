@@ -56,6 +56,8 @@ All IDR money fields accept up to two decimal places, using either a comma or a 
 
 Account reconciliation accepts zero, negative balances, and up to two decimals with either decimal separator. Show a localized balance preview and a short input hint. Preserve cents when comparing actual and recorded balances, and retain the entered value after failure. Reconciliation stores a comparison only; it never adjusts transactions or account opening balances.
 
+Stock purchase forms default to price per lot for new records and offer price per share as an option. Keep the price unit visible beside the amount and show the share quantity and cash impact before saving. Lot prices support two decimal places and convert to the equivalent four-decimal price per share.
+
 ### Gold and foreign-currency balances
 
 Gold and foreign-currency accounts belong beside IDR accounts, under a distinct labelled section. The user records pure-gold grams or original currency units (USD, SGD, EUR, JPY, MYR, SAR, THB); the app shows the original quantity and its estimated IDR value together. Use the existing Geist type, blue actions, quiet card borders, and semantic feedback. Keep forms stacked on phones and show persistent unit labels, precision hints, localized previews, price source, and quote time. Gold supports six fractional gram digits; FX supports two decimals, except whole-unit JPY. Native amounts never change when rates refresh.

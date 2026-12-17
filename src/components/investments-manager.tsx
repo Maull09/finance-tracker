@@ -41,8 +41,11 @@ import { useRemoteData } from "@/lib/use-remote-data"
 import { requestJson, jsonBody } from "@/lib/client-api"
 import { formatStockPrice, formatStockQuantity, getToday } from "@/lib/finance"
 import { tradeCashChange } from "@/lib/investments"
+import { parseMoneyInput } from "@/lib/money-input"
 import { parseStockTrade } from "@/lib/planning-validation"
 import type { PortfolioData, CashAccount } from "@/lib/planning-types"
+
+const MAX_LOT_PRICE = 100_000_000_000
 
 type PriceResult = {
   updated: number
@@ -584,7 +587,7 @@ function StockTradeForm({
   accounts: CashAccount[]
   trade?: PortfolioData["trades"][number]
 }) {
-  const { t, formatCurrency } = useLanguage()
+  const { t, locale, formatCurrency } = useLanguage()
   const notify = useFeedback()
   const id = useId()
   const [open, setOpen] = useState(false)
@@ -592,28 +595,25 @@ function StockTradeForm({
   const [side, setSide] = useState("buy")
   const [accountId, setAccountId] = useState("")
   const [lots, setLots] = useState("")
-  const [price, setPrice] = useState("")
+  const [priceUnit, setPriceUnit] = useState(trade ? "share" : "lot")
+  const [sharePrice, setSharePrice] = useState("")
+  const [lotPrice, setLotPrice] = useState("")
   const [fees, setFees] = useState("0")
   const [date, setDate] = useState(getToday())
   const [note, setNote] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
+  const useLotPrice = side === "buy" && priceUnit === "lot"
+  const lotAmount = parseMoneyInput(lotPrice, 0.01, MAX_LOT_PRICE)
+  const convertedLotPrice = lotAmount === null ? "" : (lotAmount / 100).toFixed(4)
+  const price = useLotPrice ? convertedLotPrice : sharePrice
+  const tradeInput = { symbol, side, accountId, lots, price, fees, date, note }
   let preview: ReturnType<typeof parseStockTrade> | null = null
   try {
-    preview = parseStockTrade({
-      symbol,
-      side,
-      accountId,
-      lots,
-      price,
-      fees,
-      date,
-      note,
-    })
+    preview = parseStockTrade(tradeInput)
   } catch {
     // Incomplete or invalid form values must not enter decimal arithmetic.
   }
-  const valid = preview !== null
   const cashChange = preview ? tradeCashChange(preview) : 0
   const selectedAccount = accounts.find(
     (account) => String(account.id) === accountId,
@@ -630,27 +630,20 @@ function StockTradeForm({
     : null
   async function submit(event: React.FormEvent) {
     event.preventDefault()
-    if (busy) return
+    if (busy || !preview) return
     setBusy(true)
     setError("")
     try {
       await requestJson(
         "/api/investments/trades" + (trade ? "/" + trade.id : ""),
-        jsonBody(trade ? "PATCH" : "POST", {
-          symbol,
-          side,
-          accountId,
-          lots,
-          price,
-          fees,
-          date,
-          note,
-        }),
+        jsonBody(trade ? "PATCH" : "POST", tradeInput),
       )
       setOpen(false)
       setSymbol("")
       setLots("")
-      setPrice("")
+      setPriceUnit("lot")
+      setSharePrice("")
+      setLotPrice("")
       setFees("0")
       setNote("")
       notify(trade ? "tradeUpdated" : "tradeSaved")
@@ -673,7 +666,9 @@ function StockTradeForm({
             setSide(trade.side)
             setAccountId(String(trade.accountId))
             setLots((trade.shares / 100).toFixed(6).replace(/\.?0+$/, ""))
-            setPrice(String(trade.price))
+            setPriceUnit("share")
+            setSharePrice(String(trade.price))
+            setLotPrice("")
             setFees(String(trade.fees))
             setDate(trade.date)
             setNote(trade.note)
@@ -781,25 +776,50 @@ function StockTradeForm({
                 required
               />
             </Field>
-            <Field
-              id={id + "-price"}
-              label={t("pricePerShare")}
-              hint={t("stockPriceHint")}
-              required
-            >
-              <Input
+            {side === "buy" && (
+              <Field id={id + "-price-unit"} label={t("tradePriceUnit")}>
+                <Select value={priceUnit} onValueChange={setPriceUnit}>
+                  <SelectTrigger id={id + "-price-unit"} disabled={busy}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="lot">{t("perLot")}</SelectItem>
+                    <SelectItem value="share">{t("perShare")}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+            )}
+            {useLotPrice ? (
+              <Field id={id + "-price"} label={t("pricePerLot")} required>
+                <MoneyInput
+                  id={id + "-price"}
+                  max={MAX_LOT_PRICE}
+                  value={lotPrice}
+                  onChange={(event) => setLotPrice(event.target.value)}
+                  required
+                />
+              </Field>
+            ) : (
+              <Field
                 id={id + "-price"}
-                type="number"
-                aria-describedby={id + "-price-hint"}
-                min="0.0001"
-                max="1000000000"
-                step="0.0001"
-                inputMode="decimal"
-                value={price}
-                onChange={(event) => setPrice(event.target.value)}
+                label={t("pricePerShare")}
+                hint={t("stockPriceHint")}
                 required
-              />
-            </Field>
+              >
+                <Input
+                  id={id + "-price"}
+                  type="number"
+                  aria-describedby={id + "-price-hint"}
+                  min="0.0001"
+                  max="1000000000"
+                  step="0.0001"
+                  inputMode="decimal"
+                  value={sharePrice}
+                  onChange={(event) => setSharePrice(event.target.value)}
+                  required
+                />
+              </Field>
+            )}
             <Field id={id + "-fees"} label={t("tradingFees")}>
               <MoneyInput
                 id={id + "-fees"}
@@ -831,11 +851,16 @@ function StockTradeForm({
               </Field>
             </div>
           </fieldset>
-          {valid && (
+          {preview && (
             <div
               className="rounded-lg bg-muted p-3 text-sm font-medium tabular-nums"
               role="status"
             >
+              <p>
+                {t("tradeShareQuantity", {
+                  quantity: formatStockQuantity(preview.shares, locale),
+                })}
+              </p>
               {trade && (
                 <p>
                   {t("previousCashImpact")}:{" "}
@@ -863,7 +888,7 @@ function StockTradeForm({
             >
               {t("cancel")}
             </Button>
-            <SubmitButton busy={busy} disabled={!valid}>
+            <SubmitButton busy={busy} disabled={!preview}>
               {t(trade ? "saveChanges" : "recordTrade")}
             </SubmitButton>
           </DialogFooter>
