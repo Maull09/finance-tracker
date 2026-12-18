@@ -40,7 +40,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs"
 import { useRemoteData } from "@/lib/use-remote-data"
 import { requestJson, jsonBody } from "@/lib/client-api"
 import { formatStockPrice, formatStockQuantity, getToday } from "@/lib/finance"
-import { tradeCashChange } from "@/lib/investments"
+import { calculatePurchaseTax, tradeCashChange } from "@/lib/investments"
 import { parseMoneyInput } from "@/lib/money-input"
 import { parseStockTrade } from "@/lib/planning-validation"
 import type { PortfolioData, CashAccount } from "@/lib/planning-types"
@@ -598,6 +598,7 @@ function StockTradeForm({
   const [priceUnit, setPriceUnit] = useState(trade ? "share" : "lot")
   const [sharePrice, setSharePrice] = useState("")
   const [lotPrice, setLotPrice] = useState("")
+  const [taxRate, setTaxRate] = useState("")
   const [fees, setFees] = useState("0")
   const [date, setDate] = useState(getToday())
   const [note, setNote] = useState("")
@@ -607,12 +608,27 @@ function StockTradeForm({
   const lotAmount = parseMoneyInput(lotPrice, 0.01, MAX_LOT_PRICE)
   const convertedLotPrice = lotAmount === null ? "" : (lotAmount / 100).toFixed(4)
   const price = useLotPrice ? convertedLotPrice : sharePrice
+  const normalizedTaxRate = taxRate.trim().replace(",", ".")
+  const hasPurchaseTax = side === "buy" && normalizedTaxRate !== ""
+  const taxPercent = Number(normalizedTaxRate)
+  const invalidTaxRate = hasPurchaseTax &&
+    (!/^\d+(?:\.\d{1,4})?$/.test(normalizedTaxRate) || taxPercent > 100)
   const tradeInput = { symbol, side, accountId, lots, price, fees, date, note }
   let preview: ReturnType<typeof parseStockTrade> | null = null
-  try {
-    preview = parseStockTrade(tradeInput)
-  } catch {
-    // Incomplete or invalid form values must not enter decimal arithmetic.
+  let taxBreakdown: { subtotal: number; tax: number } | null = null
+  if (!invalidTaxRate) {
+    try {
+      const tradeBeforeTax = parseStockTrade(tradeInput)
+      if (hasPurchaseTax) {
+        const subtotal = -tradeCashChange({ ...tradeBeforeTax, fees: 0 })
+        const tax = calculatePurchaseTax(subtotal, taxPercent)
+        taxBreakdown = { subtotal, tax }
+        tradeInput.fees = (tradeBeforeTax.fees + tax).toFixed(2)
+      }
+      preview = hasPurchaseTax ? parseStockTrade(tradeInput) : tradeBeforeTax
+    } catch {
+      // Incomplete or invalid trades cannot be previewed or submitted.
+    }
   }
   const cashChange = preview ? tradeCashChange(preview) : 0
   const selectedAccount = accounts.find(
@@ -644,6 +660,7 @@ function StockTradeForm({
       setPriceUnit("lot")
       setSharePrice("")
       setLotPrice("")
+      setTaxRate("")
       setFees("0")
       setNote("")
       notify(trade ? "tradeUpdated" : "tradeSaved")
@@ -669,6 +686,7 @@ function StockTradeForm({
             setPriceUnit("share")
             setSharePrice(String(trade.price))
             setLotPrice("")
+            setTaxRate("")
             setFees(String(trade.fees))
             setDate(trade.date)
             setNote(trade.note)
@@ -820,11 +838,32 @@ function StockTradeForm({
                 />
               </Field>
             )}
-            <Field id={id + "-fees"} label={t("tradingFees")}>
+            {side === "buy" && (
+              <Field
+                id={id + "-tax-rate"}
+                label={t("purchaseTaxRate")}
+                hint={t(invalidTaxRate ? "purchaseTaxRateInvalid" : "purchaseTaxRateHint")}
+              >
+                <Input
+                  id={id + "-tax-rate"}
+                  inputMode="decimal"
+                  aria-describedby={id + "-tax-rate-hint"}
+                  aria-invalid={invalidTaxRate}
+                  value={taxRate}
+                  onChange={(event) => setTaxRate(event.target.value)}
+                />
+              </Field>
+            )}
+            <Field
+              id={id + "-fees"}
+              label={t(hasPurchaseTax ? "additionalTradingFees" : "tradingFees")}
+              hint={hasPurchaseTax ? t("additionalTradingFeesHint") : undefined}
+            >
               <MoneyInput
                 id={id + "-fees"}
                 min="0"
                 max="2147483647"
+                aria-describedby={hasPurchaseTax ? id + "-fees-hint" : undefined}
                 value={fees}
                 onChange={(event) => setFees(event.target.value)}
                 required
@@ -866,6 +905,12 @@ function StockTradeForm({
                   {t("previousCashImpact")}:{" "}
                   {formatCurrency(tradeCashChange(trade))}
                 </p>
+              )}
+              {taxBreakdown && (
+                <>
+                  <p>{t("purchaseSubtotal")} {formatCurrency(taxBreakdown.subtotal)}</p>
+                  <p>{t("purchaseTax")} {formatCurrency(taxBreakdown.tax)}</p>
+                </>
               )}
               <p>
                 {t("tradeTotal")}: {formatCurrency(cashChange)}

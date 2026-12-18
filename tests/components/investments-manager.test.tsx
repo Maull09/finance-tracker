@@ -129,3 +129,38 @@ it("lets buyers switch to price per share without reusing the lot price", async 
   const tradeRequest = request.mock.calls.find(([url]) => url === "/api/investments/trades")
   expect(JSON.parse(tradeRequest?.[1].body)).toMatchObject({ lots: "2", price: "8000.0001" })
 })
+
+it("recalculates percentage tax when the lot count changes and saves it with additional fees", async () => {
+  const dialog = await openTrade()
+  await fill(dialog, "symbol", "BBCA")
+  await fill(dialog, "lots", "1.5")
+  await fill(dialog, "price", "500000,05")
+  await fill(dialog, "tax-rate", "0,1555")
+  await fill(dialog, "fees", "1500,25")
+  expect(dialog.textContent).toContain(messages.id.additionalTradingFees)
+
+  const summary = dialog.querySelector('[role="status"]')!
+  const initialTaxLine = messages.id.purchaseTax + " " + formatCurrency(1166.25, "id")
+  expect(summary.textContent).toContain(initialTaxLine)
+
+  await fill(dialog, "lots", "2")
+  expect(summary.textContent).not.toContain(initialTaxLine)
+  expect(summary.textContent).toContain(messages.id.purchaseTax + " " + formatCurrency(1555, "id"))
+  expect(summary.textContent).toContain(formatCurrency(-1003055.35, "id"))
+  await act(async () => dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
+
+  const tradeRequest = request.mock.calls.find(([url]) => url === "/api/investments/trades")
+  expect(JSON.parse(tradeRequest?.[1].body)).toMatchObject({ lots: "2", fees: "3055.25" })
+})
+
+it.each(["-1", "100.0001", "0,12345"])("blocks invalid purchase tax rates (%s)", async (rate) => {
+  const dialog = await openTrade()
+  await fill(dialog, "symbol", "BBCA")
+  await fill(dialog, "lots", "1")
+  await fill(dialog, "price", "500000")
+  await fill(dialog, "tax-rate", rate)
+
+  expect(dialog.querySelector('input[id$="-tax-rate"]')?.getAttribute("aria-invalid")).toBe("true")
+  expect(dialog.textContent).toContain(messages.id.purchaseTaxRateInvalid)
+  expect(dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true)
+})

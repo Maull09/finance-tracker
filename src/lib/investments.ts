@@ -47,6 +47,14 @@ export function tradeCashChange(
   )
 }
 
+export function calculatePurchaseTax(subtotal: number, percent: number) {
+  const subtotalCents = BigInt(Math.round(subtotal * 100))
+  const percentUnits = BigInt(Math.round(percent * 10_000))
+  const taxCents =
+    (subtotalCents * percentUnits + BigInt(500_000)) / BigInt(1_000_000)
+  return Number(taxCents) / 100
+}
+
 export function calculateHoldings(
   trades: StockTrade[],
   prices: StockPrice[] = [],
