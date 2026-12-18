@@ -41,28 +41,43 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs"
 import { useRemoteData } from "@/lib/use-remote-data"
 import { requestJson, jsonBody } from "@/lib/client-api"
 import { formatStockPrice, formatStockQuantity, getToday } from "@/lib/finance"
-import { calculatePurchaseTax, tradeCashChange } from "@/lib/investments"
+import { calculateTradeTax, tradeCashChange } from "@/lib/investments"
 import { parseMoneyInput } from "@/lib/money-input"
 import { parseStockTrade } from "@/lib/planning-validation"
 import type { PortfolioData, CashAccount } from "@/lib/planning-types"
 
 const MAX_LOT_PRICE = 100_000_000_000
-const PURCHASE_TAX_CHANGED = "purchase-tax-changed"
+const TRADE_TAX_CHANGED = "trade-tax-changed"
+type TradeTaxRates = { buy: number | null; sell: number | null }
 
-function subscribeToPurchaseTax(onChange: () => void) {
+function subscribeToTradeTax(onChange: () => void) {
   window.addEventListener("storage", onChange)
-  window.addEventListener(PURCHASE_TAX_CHANGED, onChange)
+  window.addEventListener(TRADE_TAX_CHANGED, onChange)
   return () => {
     window.removeEventListener("storage", onChange)
-    window.removeEventListener(PURCHASE_TAX_CHANGED, onChange)
+    window.removeEventListener(TRADE_TAX_CHANGED, onChange)
   }
 }
 
-function parsePurchaseTaxRate(rawRate: string) {
-  const rate = rawRate.trim().replace(",", ".")
+function parseTradeTaxRate(rawRate: unknown) {
+  if (typeof rawRate !== "string" && typeof rawRate !== "number") return null
+  const rate = String(rawRate).trim().replace(",", ".")
   if (!/^\d+(?:\.\d{1,4})?$/.test(rate)) return null
   const percent = Number(rate)
   return percent <= 100 ? percent : null
+}
+
+function readTradeTaxRates(stored: string): TradeTaxRates {
+  if (!stored.startsWith("{")) {
+    // The previous setting stored only the purchase rate.
+    return { buy: parseTradeTaxRate(stored), sell: null }
+  }
+  try {
+    const { buy, sell } = JSON.parse(stored)
+    return { buy: parseTradeTaxRate(buy), sell: parseTradeTaxRate(sell) }
+  } catch {
+    return { buy: null, sell: null }
+  }
 }
 
 type PriceResult = {
@@ -76,8 +91,8 @@ export function InvestmentsManager() {
   const { t, locale, formatCurrency, formatDate } = useLanguage()
   const { user } = useAuth()
   const taxStorageKey = user ? "finance-tracker:purchase-tax:" + user.id : null
-  const savedTaxRate = useSyncExternalStore(
-    subscribeToPurchaseTax,
+  const savedTaxRates = useSyncExternalStore(
+    subscribeToTradeTax,
     () => {
       if (!taxStorageKey) return ""
       try {
@@ -88,7 +103,7 @@ export function InvestmentsManager() {
     },
     () => "",
   )
-  const purchaseTaxRate = parsePurchaseTaxRate(savedTaxRate)
+  const taxRates = readTradeTaxRates(savedTaxRates)
   const notify = useFeedback()
   const records = useRemoteData<PortfolioData>("/api/investments")
   const data = records.data
@@ -172,9 +187,9 @@ export function InvestmentsManager() {
           {t(priceBusy ? "refreshing" : "refreshPrices")}
         </Button>
         {taxStorageKey && (
-          <PurchaseTaxSettings key={taxStorageKey} storageKey={taxStorageKey} savedRate={savedTaxRate} />
+          <TradeTaxSettings key={taxStorageKey} storageKey={taxStorageKey} savedRates={taxRates} />
         )}
-        <StockTradeForm accounts={data?.accounts ?? []} purchaseTaxRate={purchaseTaxRate} />
+        <StockTradeForm accounts={data?.accounts ?? []} taxRates={taxRates} />
       </PageHeading>
       <PageInsights context={{ page: "investments" }} ready={Boolean(records.data) && !records.loading && !records.refreshing && !records.error} />
       <ErrorNotice message={records.error} onRetry={records.reload} />
@@ -292,7 +307,7 @@ export function InvestmentsManager() {
                         title={t("noHoldings")}
                         description={t("noHoldingsHint")}
                       >
-                        <StockTradeForm accounts={data.accounts} purchaseTaxRate={purchaseTaxRate} />
+                        <StockTradeForm accounts={data.accounts} taxRates={taxRates} />
                       </EmptyState>
                     ) : (
                       <div
@@ -470,7 +485,7 @@ export function InvestmentsManager() {
                     description={t("stockSymbolHint")}
                   >
                     {data.accounts.length > 0 && (
-                      <StockTradeForm accounts={data.accounts} purchaseTaxRate={purchaseTaxRate} />
+                      <StockTradeForm accounts={data.accounts} taxRates={taxRates} />
                     )}
                   </EmptyState>
                 ) : (
@@ -616,35 +631,39 @@ export function InvestmentsManager() {
   )
 }
 
-function PurchaseTaxSettings({
+function TradeTaxSettings({
   storageKey,
-  savedRate,
+  savedRates,
 }: {
   storageKey: string
-  savedRate: string
+  savedRates: TradeTaxRates
 }) {
   const { t } = useLanguage()
   const notify = useFeedback()
-  const id = useId() + "-tax-rate"
+  const id = useId()
   const [open, setOpen] = useState(false)
-  const [draft, setDraft] = useState("")
+  const [draft, setDraft] = useState({ buy: "", sell: "" })
   const [error, setError] = useState("")
-  const rate = parsePurchaseTaxRate(draft)
-  const invalid = draft.trim() !== "" && rate === null
+  const rates = { buy: parseTradeTaxRate(draft.buy), sell: parseTradeTaxRate(draft.sell) }
+  const invalid = {
+    buy: draft.buy.trim() !== "" && rates.buy === null,
+    sell: draft.sell.trim() !== "" && rates.sell === null,
+  }
 
   function save(event: React.FormEvent) {
     event.preventDefault()
-    if (invalid) return
+    if (invalid.buy || invalid.sell) return
     try {
-      if (rate === null) window.localStorage.removeItem(storageKey)
-      else window.localStorage.setItem(storageKey, String(rate))
+      if (rates.buy === null && rates.sell === null)
+        window.localStorage.removeItem(storageKey)
+      else window.localStorage.setItem(storageKey, JSON.stringify(rates))
     } catch {
-      setError("purchaseTaxSaveError")
+      setError("tradeTaxSaveError")
       return
     }
-    window.dispatchEvent(new Event(PURCHASE_TAX_CHANGED))
+    window.dispatchEvent(new Event(TRADE_TAX_CHANGED))
     setOpen(false)
-    notify("purchaseTaxSettingsSaved")
+    notify("tradeTaxSettingsSaved")
   }
 
   return (
@@ -653,40 +672,46 @@ function PurchaseTaxSettings({
       onOpenChange={(value) => {
         setOpen(value)
         if (value) {
-          setDraft(savedRate)
+          setDraft({ buy: String(savedRates.buy ?? ""), sell: String(savedRates.sell ?? "") })
           setError("")
         }
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="outline">{t("purchaseTaxSettings")}</Button>
+        <Button variant="outline">{t("tradeTaxSettings")}</Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{t("purchaseTaxSettings")}</DialogTitle>
-          <DialogDescription>{t("purchaseTaxSettingsDescription")}</DialogDescription>
+          <DialogTitle>{t("tradeTaxSettings")}</DialogTitle>
+          <DialogDescription>{t("tradeTaxSettingsDescription")}</DialogDescription>
         </DialogHeader>
         <form onSubmit={save} className="space-y-4">
-          <Field
-            id={id}
-            label={t("purchaseTaxRate")}
-            hint={t(invalid ? "purchaseTaxRateInvalid" : "purchaseTaxRateHint")}
-          >
-            <Input
-              id={id}
-              inputMode="decimal"
-              aria-describedby={id + "-hint"}
-              aria-invalid={invalid}
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-            />
-          </Field>
+          {(["buy", "sell"] as const).map((side) => {
+            const fieldId = id + "-" + side + "-tax-rate"
+            return (
+              <Field
+                key={side}
+                id={fieldId}
+                label={t(side === "buy" ? "purchaseTaxRate" : "saleTaxRate")}
+                hint={invalid[side] ? t("tradeTaxRateInvalid") : undefined}
+              >
+                <Input
+                  id={fieldId}
+                  inputMode="decimal"
+                  aria-describedby={invalid[side] ? fieldId + "-hint" : undefined}
+                  aria-invalid={invalid[side]}
+                  value={draft[side]}
+                  onChange={(event) => setDraft({ ...draft, [side]: event.target.value })}
+                />
+              </Field>
+            )
+          })}
           <ErrorNotice message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>
               {t("cancel")}
             </Button>
-            <Button type="submit" disabled={invalid}>{t("saveChanges")}</Button>
+            <Button type="submit" disabled={invalid.buy || invalid.sell}>{t("saveChanges")}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -696,11 +721,11 @@ function PurchaseTaxSettings({
 
 function StockTradeForm({
   accounts,
-  purchaseTaxRate = null,
+  taxRates,
   trade,
 }: {
   accounts: CashAccount[]
-  purchaseTaxRate?: number | null
+  taxRates?: TradeTaxRates
   trade?: PortfolioData["trades"][number]
 }) {
   const { t, locale, formatCurrency } = useLanguage()
@@ -723,15 +748,15 @@ function StockTradeForm({
   const lotAmount = parseMoneyInput(lotPrice, 0.01, MAX_LOT_PRICE)
   const convertedLotPrice = lotAmount === null ? "" : (lotAmount / 100).toFixed(4)
   const price = useLotPrice ? convertedLotPrice : sharePrice
-  const taxRate = side === "buy" && !trade ? purchaseTaxRate : null
+  const taxRate = trade ? null : taxRates?.[side === "buy" ? "buy" : "sell"] ?? null
   const tradeInput = { symbol, side, accountId, lots, price, fees, date, note }
   let preview: ReturnType<typeof parseStockTrade> | null = null
   let taxBreakdown: { subtotal: number; tax: number } | null = null
   try {
     const tradeBeforeTax = parseStockTrade(tradeInput)
     if (taxRate !== null) {
-      const subtotal = -tradeCashChange({ ...tradeBeforeTax, fees: 0 })
-      const tax = calculatePurchaseTax(subtotal, taxRate)
+      const subtotal = Math.abs(tradeCashChange({ ...tradeBeforeTax, fees: 0 }))
+      const tax = calculateTradeTax(subtotal, taxRate)
       taxBreakdown = { subtotal, tax }
       tradeInput.fees = (tradeBeforeTax.fees + tax).toFixed(2)
     }
@@ -739,6 +764,8 @@ function StockTradeForm({
   } catch {
     // Incomplete or invalid trades cannot be previewed or submitted.
   }
+  const saleChargesTooHigh =
+    side === "sell" && taxBreakdown && Number(tradeInput.fees) >= taxBreakdown.subtotal
   const cashChange = preview ? tradeCashChange(preview) : 0
   const selectedAccount = accounts.find(
     (account) => String(account.id) === accountId,
@@ -999,9 +1026,9 @@ function StockTradeForm({
               )}
               {taxBreakdown && taxRate !== null && (
                 <>
-                  <p>{t("purchaseSubtotal")} {formatCurrency(taxBreakdown.subtotal)}</p>
+                  <p>{t("tradeSubtotal")} {formatCurrency(taxBreakdown.subtotal)}</p>
                   <p>
-                    {t("purchaseTaxApplied", {
+                    {t(side === "buy" ? "purchaseTaxApplied" : "saleTaxApplied", {
                       rate: new Intl.NumberFormat(locale, {
                         style: "percent",
                         maximumFractionDigits: 4,
@@ -1022,7 +1049,7 @@ function StockTradeForm({
               )}
             </div>
           )}
-          <ErrorNotice message={error} />
+          <ErrorNotice message={saleChargesTooHigh ? "saleChargesTooHigh" : error} />
           <DialogFooter>
             <Button
               type="button"

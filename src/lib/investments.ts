@@ -47,7 +47,7 @@ export function tradeCashChange(
   )
 }
 
-export function calculatePurchaseTax(subtotal: number, percent: number) {
+export function calculateTradeTax(subtotal: number, percent: number) {
   const subtotalCents = BigInt(Math.round(subtotal * 100))
   const percentUnits = BigInt(Math.round(percent * 10_000))
   const taxCents =

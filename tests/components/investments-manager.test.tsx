@@ -81,10 +81,24 @@ async function fill(dialog: HTMLElement, field: string, value: string) {
   })
 }
 
-async function saveTaxRate(rate: string) {
-  const settings = await openDialog(messages.id.purchaseTaxSettings)
-  await fill(settings, "tax-rate", rate)
+async function saveTaxRates(buy: string, sell = "") {
+  const settings = await openDialog(messages.id.tradeTaxSettings)
+  await fill(settings, "buy-tax-rate", buy)
+  await fill(settings, "sell-tax-rate", sell)
   await act(async () => settings.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
+}
+
+async function selectTradeOption(dialog: HTMLElement, field: string, label: string) {
+  const trigger = dialog.querySelector<HTMLButtonElement>(`button[id$="-${field}"]`)!
+  await act(async () => trigger.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+  ))
+  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+    (item) => item.textContent === label,
+  )!
+  await act(async () => option.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+  ))
 }
 
 it("records a fractional lot purchase at the equivalent per-share price", async () => {
@@ -126,16 +140,7 @@ it("lets buyers switch to price per share without reusing the lot price", async 
   await fill(dialog, "lots", "2")
   await fill(dialog, "price", "800000")
 
-  const priceUnit = dialog.querySelector<HTMLButtonElement>('button[id$="-price-unit"]')!
-  await act(async () => priceUnit.dispatchEvent(
-    new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-  ))
-  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-    (item) => item.textContent === messages.id.perShare,
-  )!
-  await act(async () => option.dispatchEvent(
-    new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-  ))
+  await selectTradeOption(dialog, "price-unit", messages.id.perShare)
   expect(dialog.textContent).toContain(messages.id.pricePerShare)
   const submit = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!
   expect(submit.disabled).toBe(true)
@@ -147,7 +152,7 @@ it("lets buyers switch to price per share without reusing the lot price", async 
 })
 
 it("applies the saved purchase tax after remounting and recalculates it when the lot count changes", async () => {
-  await saveTaxRate("0,1555")
+  await saveTaxRates("0,1555", "0,3")
   await act(async () => root.unmount())
   root = createRoot(container)
   const dialog = await openDialog()
@@ -176,28 +181,33 @@ it("applies the saved purchase tax after remounting and recalculates it when the
   expect(nextTrade.textContent).toContain(messages.id.additionalTradingFees)
 })
 
-it.each(["-1", "100.0001", "0,12345"])("blocks invalid purchase tax rates (%s)", async (rate) => {
-  const dialog = await openDialog(messages.id.purchaseTaxSettings)
-  await fill(dialog, "tax-rate", rate)
+it.each([["buy", "-1"], ["sell", "100.0001"], ["sell", "0,12345"]])(
+  "blocks an invalid %s tax rate (%s)", async (side, rate) => {
+    const dialog = await openDialog(messages.id.tradeTaxSettings)
+    await fill(dialog, side + "-tax-rate", rate)
 
-  expect(dialog.querySelector('input[id$="-tax-rate"]')?.getAttribute("aria-invalid")).toBe("true")
-  expect(dialog.textContent).toContain(messages.id.purchaseTaxRateInvalid)
-  expect(dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true)
-})
+    expect(dialog.querySelector(`input[id$="-${side}-tax-rate"]`)?.getAttribute("aria-invalid")).toBe("true")
+    expect(dialog.textContent).toContain(messages.id.tradeTaxRateInvalid)
+    expect(dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true)
+  },
+)
 
 it("keeps the tax setting separate between users and lets the owner clear it", async () => {
-  await saveTaxRate("0,2")
+  await saveTaxRates("0,2", "0,3")
   state.userId = "another-investor"
-  const settings = await openDialog(messages.id.purchaseTaxSettings)
-  expect(settings.querySelector<HTMLInputElement>('input[id$="-tax-rate"]')?.value).toBe("")
+  const settings = await openDialog(messages.id.tradeTaxSettings)
+  expect(settings.querySelector<HTMLInputElement>('input[id$="-buy-tax-rate"]')?.value).toBe("")
+  expect(settings.querySelector<HTMLInputElement>('input[id$="-sell-tax-rate"]')?.value).toBe("")
   await act(async () => [...settings.querySelectorAll("button")].find(
     (button) => button.textContent === messages.id.cancel,
   )!.click())
 
   state.userId = "investor"
-  await saveTaxRate("")
+  await saveTaxRates("", "0,3")
   const trade = await openDialog()
   expect(trade.textContent).toContain(messages.id.tradingFees)
+  await selectTradeOption(trade, "side", messages.id.sell)
+  expect(trade.textContent).toContain(messages.id.additionalTradingFees)
 })
 
 it("keeps the recorded fees when editing a purchase after setting a default tax rate", async () => {
@@ -205,7 +215,7 @@ it("keeps the recorded fees when editing a purchase after setting a default tax 
     id: 4, accountId: 1, symbol: "BBCA", side: "buy", shares: 100,
     price: 5000, fees: 800, date: "2026-01-01", note: "",
   }]
-  await saveTaxRate("0,2")
+  await saveTaxRates("0,2", "0,3")
   const history = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
     (tab) => tab.textContent === messages.id.tradeHistory,
   )!
@@ -215,4 +225,38 @@ it("keeps the recorded fees when editing a purchase after setting a default tax 
   await act(async () => trade.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
   const update = request.mock.calls.find(([url]) => url === "/api/investments/trades/4")
   expect(JSON.parse(update?.[1].body)).toMatchObject({ fees: "800" })
+})
+
+it("preserves a previously saved purchase tax and deducts the new sale tax from proceeds", async () => {
+  window.localStorage.setItem("finance-tracker:purchase-tax:investor", "0.2")
+  const settings = await openDialog(messages.id.tradeTaxSettings)
+  expect(settings.querySelector<HTMLInputElement>('input[id$="-buy-tax-rate"]')?.value).toBe("0.2")
+  expect(settings.querySelector<HTMLInputElement>('input[id$="-sell-tax-rate"]')?.value).toBe("")
+  await fill(settings, "sell-tax-rate", "0,3")
+  await act(async () => settings.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
+
+  const sale = await openDialog()
+  await selectTradeOption(sale, "side", messages.id.sell)
+  await fill(sale, "symbol", "BBCA")
+  await fill(sale, "lots", "2")
+  await fill(sale, "price", "5000")
+  await fill(sale, "fees", "500")
+  const summary = sale.querySelector('[role="status"]')!
+  const saleTaxLabel = messages.id.saleTaxApplied.replace("{rate}", "0,3%")
+  expect(summary.textContent).toContain(saleTaxLabel + " " + formatCurrency(3000, "id"))
+  expect(summary.textContent).toContain(formatCurrency(996500, "id"))
+  await act(async () => sale.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
+  const saleRequest = request.mock.calls.find(([url]) => url === "/api/investments/trades")
+  expect(JSON.parse(saleRequest?.[1].body)).toMatchObject({ side: "sell", fees: "3500.00" })
+})
+
+it("explains when automatic tax and fees would consume all sale proceeds", async () => {
+  await saveTaxRates("", "100")
+  const sale = await openDialog()
+  await selectTradeOption(sale, "side", messages.id.sell)
+  await fill(sale, "symbol", "BBCA")
+  await fill(sale, "lots", "1")
+  await fill(sale, "price", "5000")
+  expect(sale.querySelector('[role="alert"]')?.textContent).toContain(messages.id.saleChargesTooHigh)
+  expect(sale.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true)
 })

@@ -6,7 +6,7 @@ import {
 } from "@/lib/finance"
 import {
   calculateHoldings,
-  calculatePurchaseTax,
+  calculateTradeTax,
   investmentTotals,
   tradeCashChange,
   totalTradeCashChange,
@@ -30,8 +30,8 @@ describe("stock portfolio accounting", () => {
     [9.99, 0.15, 0.01],
     [10, 0.15, 0.02],
     [1_000_000, 0.0433, 433],
-  ])("calculates purchase tax on %s IDR at %s percent", (subtotal, percent, tax) => {
-    expect(calculatePurchaseTax(subtotal, percent)).toBe(tax)
+  ])("calculates trade tax on %s IDR at %s percent", (subtotal, percent, tax) => {
+    expect(calculateTradeTax(subtotal, percent)).toBe(tax)
   })
 
   it("separates the rupiah symbol from amounts without changing signs or precision", () => {
