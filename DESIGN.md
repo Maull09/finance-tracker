@@ -56,7 +56,7 @@ All IDR money fields accept up to two decimal places, using either a comma or a 
 
 Account reconciliation accepts zero, negative balances, and up to two decimals with either decimal separator. Show a localized balance preview and a short input hint. Preserve cents when comparing actual and recorded balances, and retain the entered value after failure. Reconciliation stores a comparison only; it never adjusts transactions or account opening balances.
 
-Stock purchase forms default to price per lot for new records and offer price per share as an option. Keep the price unit visible beside the amount and show the share quantity and cash impact before saving. Lot prices support two decimal places and convert to the equivalent four-decimal price per share. An optional purchase tax rate accepts up to four decimal places. Show the purchase subtotal and calculated tax in IDR before saving, and label manual fees as additional when a tax rate is entered.
+Stock purchase forms default to price per lot for new records and offer price per share as an option. Keep the price unit visible beside the amount and show the share quantity and cash impact before saving. Lot prices support two decimal places and convert to the equivalent four-decimal price per share. Place the optional purchase tax rate in the Investments page actions. Save the rate per signed-in user in the current browser, accept up to four decimal places, and use it for new purchases. Show the applied rate, purchase subtotal, and calculated tax in IDR before saving. Label manual fees as additional when applying the rate. Show recorded fees when editing an existing trade.
 
 ### Gold and foreign-currency balances
 
